@@ -1,0 +1,15 @@
+{
+  "name": "hulusi-arsivi-web",
+  "version": "3.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "buffer": "6.0.3",
+    "esbuild": "0.25.12",
+    "onnxruntime-web": "1.22.0"
+  }
+}

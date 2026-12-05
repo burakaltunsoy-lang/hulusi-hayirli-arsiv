@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {routeQuestion} from '../src/routing.mjs';
+test('explicit source requests override the selected archive without leaking routing words into retrieval',()=>{
+ for(const text of ["Hayırlı'dan cevapla: Tevekkül nedir?","Tevekkül nedir? Hayırlı’dan cevapla.","Hayrettin Zor'a göre tevekkül nedir?",'Hayrettin Zor arşivinden tevekkül nedir?']){const r=routeQuestion(text,'hulusi');assert.equal(r.brand,'hayirli',text);assert.match(r.question,/tevekkül/i);assert.ok(!/hayirli|hayırlı|hayrettin/i.test(r.question));}
+ for(const text of ["Ahmed Hulusi'ye göre zikir nedir?","Ahmet Hulusi’den cevapla: zikir nedir?",'Hulusi arşivinden zikir nedir?'])assert.equal(routeQuestion(text,'hayirli').brand,'hulusi',text);
+});
+test('mentioning a person in a question does not silently change the source',()=>{assert.equal(routeQuestion('Sohbette Ahmed Hulusi hakkında ne söyleniyor?','hayirli').brand,'hayirli');assert.equal(routeQuestion('Benlik nedir?','hayirli').brand,'hayirli');});
+test('source-only follow-ups reuse the question but require one to exist',()=>{assert.equal(routeQuestion("Hayırlı’dan cevapla",'hulusi','Benlik nedir?').question,'Benlik nedir?');assert.equal(routeQuestion("Aynı soruyu Ahmed Hulusi’den cevapla",'hayirli','Benlik nedir?').question,'Benlik nedir?');assert.throws(()=>routeQuestion("Hayırlı’dan cevapla"),/Hangi soruyu/);assert.throws(()=>routeQuestion("Ahmed Hulusi'ye göre ve Hayırlı'ya göre benlik nedir?"),/tek arşiv/);});

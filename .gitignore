@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.openai/
+.env*
+*.zip
+*.log
+*.pem
+*.key
+.DS_Store
