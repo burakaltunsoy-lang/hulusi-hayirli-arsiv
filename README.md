@@ -13,6 +13,8 @@ Ahmed Hulusi eserleri ve Hayrettin Zor (Hayirli) sohbetlerini ayni web arayuzund
 
 ## Kurulum ve kontroller
 
+Android APK kaynakları ve derleme talimatı: [android/README.md](android/README.md). Android sürümü iki arşivi cihazın içinde tutar ve varsayılan NLP aramasını çevrimdışı çalıştırır.
+
 Node.js 22.16+ ve npm:
 
 ```sh
