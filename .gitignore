@@ -1,4 +1,4 @@
-node_modules/
+node_modules
 dist/
 .openai/
 .env*
@@ -7,3 +7,10 @@ dist/
 *.pem
 *.key
 .DS_Store
+android/build/
+*.apk
+*.apk.idsig
+*.p12
+*.jks
+__pycache__/
+*.pyc
