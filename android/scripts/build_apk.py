@@ -13,6 +13,7 @@ import re
 import shutil
 import subprocess
 import zipfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 ANDROID = ROOT / 'android'
@@ -152,12 +153,15 @@ def main():
                 assert hashlib.sha256(content).hexdigest() == entry['sha256'], name
         assert counts == {'hulusi': 2960, 'hayirli': 225}, counts
         assert not any(name.endswith(('.p12', '.jks', '.key', '.pem', '.env')) for name in archive.namelist())
+    declaration = ET.parse(ANDROID / 'app/src/main/AndroidManifest.xml').getroot()
+    attr = '{http://schemas.android.com/apk/res/android}'
     report = {
-        'apk': args.output.name, 'version': '3.2.0', 'version_code': 32, 'package': 'org.arsiv.hulusi',
+        'apk': args.output.name, 'version': declaration.get(attr + 'versionName'), 'version_code': int(declaration.get(attr + 'versionCode')), 'package': 'org.arsiv.hulusi',
         'bytes': args.output.stat().st_size, 'sha256': hashlib.sha256(args.output.read_bytes()).hexdigest(),
         'minimum_android': '8.0', 'target_sdk': 35, 'archives': counts,
         'bundled_full_texts': True, 'offline_nlp': True, 'bundled_optional_semantic_model': True,
         'embedded_api_key': False, 'native_local_tts': True, 'same_signer_as_previous': same_signer,
+        'native_microphone': True,
         'physical_device_tested': False, 'paid_api_tested': False,
     }
     args.output.with_suffix('.json').write_text(json.dumps(report, ensure_ascii=False, indent=2) + '\n')

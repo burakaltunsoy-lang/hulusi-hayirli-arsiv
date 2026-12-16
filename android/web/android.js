@@ -55,9 +55,37 @@
   const synthesis = new Synthesis();
   Object.defineProperty(window, 'speechSynthesis', {value: synthesis, configurable: true});
   Object.defineProperty(window, 'SpeechSynthesisUtterance', {value: Utterance, configurable: true});
-  let pendingExport, pendingImport;
+  let pendingExport, pendingImport, microphone;
+  let microphoneSequence = 0;
+  function stopNativeMicrophone() {
+    const active = microphone; microphone = null;
+    if (active) {
+      clearTimeout(active.timer);
+      if (!active.started) { const error = Error('Mikrofon başlatma iptal edildi.'); error.name = 'AbortError'; active.reject(error); }
+    }
+    if (typeof native.micStop === 'function') native.micStop();
+  }
+  function microphoneEvent(event) {
+    const active = microphone;
+    if (!active || active.id !== event.id) return;
+    if (event.event === 'started') {
+      clearTimeout(active.timer); active.started = true; active.resolve(true);
+    } else if (event.event === 'audio' && active.started) {
+      if (typeof event.pcm !== 'string' || event.pcm.length > 65536) return;
+      try { active.onAudio(event.pcm); } catch (error) { failMicrophone(active, error); }
+    } else if (event.event === 'error' || event.event === 'stopped') {
+      failMicrophone(active, Error(event.error || 'Mikrofon kaydı durdu. Sohbeti yeniden başlatabilirsin.'));
+    }
+  }
+  function failMicrophone(active, error) {
+    if (microphone !== active) return;
+    microphone = null; clearTimeout(active.timer);
+    if (typeof native.micStop === 'function') native.micStop();
+    if (active.started) active.onError(error); else active.reject(error);
+  }
   window.__archiveNativeEvent = event => {
     if (event.type === 'speech') synthesis.receive(event);
+    else if (event.type === 'microphone') microphoneEvent(event);
     else if (event.type === 'speech-ready') synthesis.emit('voiceschanged');
     else if (event.type === 'export' && pendingExport) {
       const pending = pendingExport; pendingExport = null;
@@ -68,6 +96,7 @@
       else if (!event.success) pending.resolve(null);
       else { try { pending.resolve(JSON.parse(event.text)); } catch { pending.reject(Error('Yedek dosyası geçerli bir JSON değil.')); } }
     } else if (event.type === 'background') {
+      stopNativeMicrophone();
       // The shared reader persists its last boundary; never resume the microphone automatically.
       if (typeof pauseReading === 'function') Promise.resolve(pauseReading()).catch(() => {});
       else synthesis.pause();
@@ -75,6 +104,17 @@
     }
   };
   window.archiveAndroid = {
+    startMicrophone(onAudio, onError = () => {}) {
+      if (typeof native.micStart !== 'function') return Promise.reject(Error('Mikrofon desteği için güncel APK sürümünü kurun.'));
+      stopNativeMicrophone();
+      return new Promise((resolve, reject) => {
+        const active = {id: 'mic-' + Date.now() + '-' + (++microphoneSequence), started: false, resolve, reject, onAudio, onError};
+        active.timer = setTimeout(() => failMicrophone(active, Error('Mikrofon hazırlanamadı. Android mikrofon iznini ve diğer kayıt uygulamalarını kontrol edin.')), 45000);
+        microphone = active;
+        try { native.micStart(active.id); } catch (error) { failMicrophone(active, error); }
+      });
+    },
+    stopMicrophone: stopNativeMicrophone,
     copyText(text) { native.copyText(String(text)); return Promise.resolve(true); },
     openExternal(url) { const target = new URL(url); if (target.protocol !== 'https:') throw Error('Geçersiz bağlantı.'); native.openExternal(target.href); return Promise.resolve(true); },
     exportPersonal(name, value) {

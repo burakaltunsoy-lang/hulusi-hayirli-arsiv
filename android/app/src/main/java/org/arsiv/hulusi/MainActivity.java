@@ -80,6 +80,9 @@ public final class MainActivity extends Activity {
     private boolean bridgeInstalled;
     private PermissionRequest microphoneRequest;
     private boolean microphonePermissionInFlight;
+    private NativeMicrophone nativeMicrophone;
+    private String pendingNativeMicrophoneId;
+    private String activeNativeMicrophoneId;
     private boolean webViewBackgroundPaused;
     private ValueCallback<Uri[]> fileCallback;
     private byte[] exportBytes;
@@ -100,6 +103,26 @@ public final class MainActivity extends Activity {
         setContentView(root);
         configureInsets(root);
         configureWebView();
+        nativeMicrophone = new NativeMicrophone(this, new NativeMicrophone.Listener() {
+            @Override public void onEvent(final String name, final String id, final String pcm,
+                                          final String error, final Runnable consumed) {
+                main.post(new Runnable() {
+                    @Override public void run() {
+                        if (!isTrusted() || !foreground || !id.equals(activeNativeMicrophoneId)) {
+                            if (consumed != null) consumed.run();
+                            return;
+                        }
+                        JSONObject value = event("microphone");
+                        put(value, "event", name);
+                        put(value, "id", id);
+                        if (pcm != null) put(value, "pcm", pcm);
+                        if (error != null) put(value, "error", error);
+                        dispatch(value, consumed);
+                        if ("error".equals(name) || "stopped".equals(name)) activeNativeMicrophoneId = null;
+                    }
+                });
+            }
+        });
         tts = new TextToSpeech(getApplicationContext(), new TextToSpeech.OnInitListener() {
             @Override public void onInit(final int status) {
                 main.post(new Runnable() {
@@ -248,6 +271,20 @@ public final class MainActivity extends Activity {
     }
 
     public final class NativeBridge {
+        @JavascriptInterface public void micStart(final String requestId) {
+            if (!isTrusted() || requestId == null || requestId.isEmpty() || requestId.length() > 128) return;
+            main.post(new Runnable() {
+                @Override public void run() { startNativeMicrophone(requestId); }
+            });
+        }
+
+        @JavascriptInterface public void micStop() {
+            if (!isTrusted()) return;
+            main.post(new Runnable() {
+                @Override public void run() { stopNativeMicrophone(); }
+            });
+        }
+
         @JavascriptInterface public String getSpeechInfo() {
             return isTrusted() ? speechInfo : "{\"ready\":true,\"available\":false,\"voices\":[]}";
         }
@@ -341,6 +378,10 @@ public final class MainActivity extends Activity {
     }
 
     private void requestMicrophone(PermissionRequest request) {
+        if (pendingNativeMicrophoneId != null || activeNativeMicrophoneId != null) {
+            request.deny();
+            return;
+        }
         if (!isTrusted() || !foreground || !ArchiveAssetClient.isInternal(request.getOrigin())) {
             request.deny();
             return;
@@ -378,7 +419,56 @@ public final class MainActivity extends Activity {
         if (requestCode == REQUEST_MICROPHONE) {
             microphonePermissionInFlight = false;
             // Runtime permission UI can temporarily pause the activity. Grant only once it resumes.
-            if (foreground) grantMicrophone();
+            if (foreground) {
+                if (pendingNativeMicrophoneId != null) finishNativeMicrophonePermission();
+                else grantMicrophone();
+            }
+        }
+    }
+
+    private void startNativeMicrophone(String id) {
+        if (!isTrusted() || !foreground || nativeMicrophone == null) return;
+        stopNativeMicrophone();
+        if (microphoneRequest != null) {
+            microphoneRequest.deny();
+            microphoneRequest = null;
+        }
+        cancelSpeech();
+        pendingNativeMicrophoneId = id;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            finishNativeMicrophonePermission();
+        } else if (!microphonePermissionInFlight) {
+            microphonePermissionInFlight = true;
+            requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_MICROPHONE);
+        }
+    }
+
+    private void finishNativeMicrophonePermission() {
+        String id = pendingNativeMicrophoneId;
+        pendingNativeMicrophoneId = null;
+        if (id == null || !isTrusted() || !foreground) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            JSONObject value = event("microphone");
+            put(value, "event", "error");
+            put(value, "id", id);
+            put(value, "error", "Mikrofon izni verilmedi. Android uygulama izinlerinden mikrofonu açın.");
+            dispatch(value);
+            return;
+        }
+        activeNativeMicrophoneId = id;
+        nativeMicrophone.start(id);
+    }
+
+    private void stopNativeMicrophone() {
+        String id = activeNativeMicrophoneId != null ? activeNativeMicrophoneId : pendingNativeMicrophoneId;
+        activeNativeMicrophoneId = null;
+        pendingNativeMicrophoneId = null;
+        if (nativeMicrophone != null) nativeMicrophone.stop();
+        if (id != null) {
+            JSONObject value = event("microphone");
+            put(value, "event", "stopped");
+            put(value, "id", id);
+            dispatch(value);
         }
     }
 
@@ -761,20 +851,30 @@ public final class MainActivity extends Activity {
     }
 
     private void dispatch(final JSONObject value) {
-        if (!isTrusted() || webView == null) return;
+        dispatch(value, null);
+    }
+
+    private void dispatch(final JSONObject value, final Runnable consumed) {
+        if (!isTrusted() || webView == null) {
+            if (consumed != null) consumed.run();
+            return;
+        }
         if (Looper.myLooper() != Looper.getMainLooper()) {
-            main.post(new Runnable() { @Override public void run() { dispatch(value); } });
+            main.post(new Runnable() { @Override public void run() { dispatch(value, consumed); } });
             return;
         }
         String json = value.toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029");
         webView.evaluateJavascript("if(typeof window.__archiveNativeEvent==='function')window.__archiveNativeEvent("
-                + json + ");", null);
+                + json + ");", consumed == null ? null : new ValueCallback<String>() {
+                    @Override public void onReceiveValue(String ignored) { consumed.run(); }
+                });
     }
 
     private void pauseForBackground() {
         if (webViewBackgroundPaused) return;
         webViewBackgroundPaused = true;
         dispatch(event("background"));
+        stopNativeMicrophone();
         cancelSpeech();
         if (microphoneRequest != null && !microphonePermissionInFlight) {
             microphoneRequest.deny();
@@ -807,6 +907,7 @@ public final class MainActivity extends Activity {
         }
         webViewBackgroundPaused = false;
         if (microphoneRequest != null && !microphonePermissionInFlight) grantMicrophone();
+        if (pendingNativeMicrophoneId != null && !microphonePermissionInFlight) finishNativeMicrophonePermission();
     }
 
     @Override public void onBackPressed() {
@@ -816,6 +917,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         destroyed = true;
+        stopNativeMicrophone();
+        if (nativeMicrophone != null) nativeMicrophone.close();
         trustedTopFrame = false;
         cancelSpeech();
         if (tts != null) {

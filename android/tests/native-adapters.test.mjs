@@ -9,13 +9,15 @@ function setup(voices = [{name: 'Türkçe', voiceURI: 'tr-local', lang: 'tr-TR',
     getSpeechInfo: () => JSON.stringify({ready: true, available: !!voices.length, voices}),
     ttsSpeak: (...args) => calls.push(['speak', ...args]),
     ttsCancel: () => calls.push(['cancel']),
+    micStart: id => calls.push(['mic-start', id]),
+    micStop: () => calls.push(['mic-stop']),
     saveText: (...args) => calls.push(['save', ...args]),
     loadText: () => calls.push(['import']),
     copyText: (...args) => calls.push(['copy', ...args]),
     openExternal: (...args) => calls.push(['external', ...args]),
   };
   const window = {NativeArchive: native};
-  vm.runInNewContext(source, {window, document: {addEventListener() {}}, URL, Promise});
+  vm.runInNewContext(source, {window, document: {addEventListener() {}}, URL, Promise, setTimeout, clearTimeout});
   return {window, calls, synth: window.speechSynthesis, Utterance: window.SpeechSynthesisUtterance,
     event: event => window.__archiveNativeEvent(event)};
 }
@@ -99,4 +101,51 @@ test('native import waits for bounded native file read and validates JSON', asyn
   const canceled = window.archiveAndroid.importPersonal();
   event({type: 'import', success: false});
   assert.equal(await canceled, null);
+});
+
+test('native microphone waits for hardware readiness and drops stale or stopped audio', async () => {
+  const {window, calls, event} = setup();
+  const audio = [], errors = [];
+  const started = window.archiveAndroid.startMicrophone(pcm => audio.push(pcm), error => errors.push(error.message));
+  const id = calls.find(c => c[0] === 'mic-start')[1];
+  event({type: 'microphone', event: 'audio', id, pcm: 'AAAA'});
+  assert.equal(audio.length, 0);
+  event({type: 'microphone', event: 'started', id});
+  assert.equal(await started, true);
+  event({type: 'microphone', event: 'audio', id: 'old-session', pcm: 'AAAA'});
+  event({type: 'microphone', event: 'audio', id, pcm: 'AQIDBA=='});
+  assert.deepEqual(audio, ['AQIDBA==']);
+  window.archiveAndroid.stopMicrophone();
+  event({type: 'microphone', event: 'audio', id, pcm: 'AAAA'});
+  event({type: 'microphone', event: 'error', id, error: 'late error'});
+  assert.deepEqual(audio, ['AQIDBA==']);
+  assert.deepEqual(errors, []);
+});
+
+test('microphone permission failure and cancellation reject pending starts cleanly', async () => {
+  const {window, calls, event} = setup();
+  const denied = window.archiveAndroid.startMicrophone(() => {});
+  const id = calls.find(c => c[0] === 'mic-start')[1];
+  event({type: 'microphone', event: 'error', id, error: 'Mikrofon izni verilmedi.'});
+  await assert.rejects(denied, /Mikrofon izni/);
+  const canceled = window.archiveAndroid.startMicrophone(() => {});
+  window.archiveAndroid.stopMicrophone();
+  await assert.rejects(canceled, error => error.name === 'AbortError');
+});
+
+test('a stopped capture can restart and backgrounding releases the new capture', async () => {
+  const {window, calls, event} = setup();
+  const errors = [];
+  let pending = window.archiveAndroid.startMicrophone(() => {}, error => errors.push(error.message));
+  const first = calls.filter(c => c[0] === 'mic-start').at(-1)[1];
+  event({type: 'microphone', event: 'started', id: first}); await pending;
+  window.archiveAndroid.stopMicrophone();
+  pending = window.archiveAndroid.startMicrophone(() => {}, error => errors.push(error.message));
+  const second = calls.filter(c => c[0] === 'mic-start').at(-1)[1];
+  assert.notEqual(second, first);
+  event({type: 'microphone', event: 'started', id: second}); await pending;
+  event({type: 'background'});
+  event({type: 'microphone', event: 'stopped', id: second});
+  assert.deepEqual(errors, []);
+  assert.equal(calls.at(-1)[0], 'mic-stop');
 });

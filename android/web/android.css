@@ -1,5 +1,12 @@
 /* Phone-specific spacing; the application and archive renderer remain shared. */
 html,body{overscroll-behavior:none}
+/* Live conversation owns the audio controls on its page. The saved reader remains available in the other views. */
+body[data-view="voice"] #readingBar{display:none!important}
+#view-voice.active{overflow-y:auto;overscroll-behavior:contain;display:block;padding-bottom:24px}
+#view-voice .voice-intro,#view-voice .live-archive,#view-voice .live-controls{flex-shrink:0}
+#view-voice .live-controls{align-items:stretch;gap:10px;flex-wrap:wrap}
+#view-voice .live-controls>span{display:block;flex-basis:100%;margin:0;line-height:1.6;overflow-wrap:anywhere}
+#view-voice .voice-grid{flex:none;min-height:120px}
 @media(max-width:700px){
  body{width:100%;max-width:100vw;grid-template-columns:minmax(0,1fr)}
  .sidebar,.sidebar nav,.archive-picker{min-width:0;max-width:100%}
@@ -14,6 +21,9 @@ html,body{overscroll-behavior:none}
  .nav span{font-size:12px}
  .help-link{font-size:12px;padding:9px;white-space:nowrap}
  header{height:58px}
+ header{height:auto;min-height:58px;padding:8px 0}
+ header>div{min-width:0}
+ .notice{flex-shrink:0;overflow-wrap:anywhere}
  h1{font-size:21px}
  .eyebrow{font-size:9px}
  .archive-context{padding:6px 0;font-size:12px}
@@ -55,7 +65,27 @@ html,body{overscroll-behavior:none}
  .settings-form{padding-right:0}
  .voice-intro h2{font-size:23px}
  .live-controls{flex-wrap:wrap}
+ .sidebar nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow:visible;align-items:stretch}
+ .nav{min-width:0;min-height:44px;justify-content:center;padding:8px 5px;font-size:0;white-space:normal;text-align:center}
+ .nav span{font-size:13px;line-height:1.4;white-space:normal;overflow-wrap:normal}
+ .help-link{display:flex;align-items:center;justify-content:center;font-size:13px;line-height:1.4;padding:8px 5px;white-space:normal;text-align:center}
+ #view-voice .voice-intro{display:block;padding:2px 0 12px}
+ #view-voice .orb{display:none}
+ #view-voice .voice-intro h2{font-size:24px;margin:8px 0}
+ #view-voice .voice-intro p{font-size:15px;line-height:1.6}
+ #view-voice .voice-intro small{display:block;font-size:13px;line-height:1.6}
+ #view-voice .live-archive{font-size:14px;padding:8px 0;margin:4px 0 12px}
+ #view-voice .live-controls>button{flex:1 1 125px;min-height:44px;line-height:1.4;padding:10px;font-size:14px}
+ #view-voice .live-controls>span{font-size:14px;padding-top:3px}
+ #view-voice .voice-grid{display:flex;flex-direction:column;gap:14px;padding-top:14px}
+ #view-voice .live-transcript{min-height:100px;max-height:50dvh;overflow:auto;flex:none;padding:0}
+ #view-voice .live-sources{max-height:none;overflow:visible;flex:none}
+ .reading-timeline{flex:1 1 100%;min-width:0}
+ .reading-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;width:100%;margin:0}
+ .reading-controls button{min-width:0;padding:7px 4px;font-size:12px;line-height:1.3;white-space:normal}
+ .reading-controls .round{justify-self:center;width:38px;height:38px}
 }
+@media(max-width:420px){.sidebar nav{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-height:520px){
  .reading-caption,.reading-timeline,.archive-context{display:none}
  .reading-bar{min-height:0;padding:3px 0}
